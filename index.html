@@ -1,70 +1,151 @@
+
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مساحة الدردشة</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-*{box-sizing:border-box;font-family:Arial,Tahoma,sans-serif}
-body{margin:0;background:#f8f3f2;color:#34313d}
-.app{max-width:500px;height:100dvh;margin:auto;background:#fff;display:flex;flex-direction:column}
-header{padding:20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee}
-.avatar{width:44px;height:44px;border-radius:14px;background:#6f263d;color:white;display:grid;place-items:center;font-size:20px}
-header h2{font-size:17px;margin:0}
-header p{font-size:12px;color:#927d83;margin:5px 0 0}
-.messages{flex:1;overflow-y:auto;padding:20px 14px;display:flex;flex-direction:column;gap:12px;background:#f8f3f2}
-.welcome{align-self:center;background:#fff;padding:12px;border-radius:12px;color:#6f263d;font-size:13px}
-.msg{max-width:80%;padding:12px 15px;border-radius:16px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
-.sent{align-self:flex-end;background:#fff;color:#34313d;border:1px solid #eee}
-.received{align-self:flex-start;background:#6f263d;color:#fff}
-.time{font-size:10px;opacity:.65;margin-top:5px}
-form{display:flex;gap:10px;padding:12px;background:#fff;border-top:1px solid #eee}
-input{flex:1;min-width:0;border:1px solid #eee;border-radius:22px;padding:13px;font-size:15px;outline:none}
-button{width:46px;height:46px;border:0;border-radius:50%;background:#6f263d;color:#fff;font-size:19px}
+*{box-sizing:border-box}
+body{margin:0;background:#17151a;color:white;font-family:Arial,sans-serif}
+.container{max-width:500px;margin:auto;padding:20px}
+h2{text-align:center;color:#fff}
+input,button{width:100%;padding:14px;margin:7px 0;border:0;border-radius:9px;font-size:16px}
+input{background:#29252e;color:white}
+button{background:#762b48;color:white;font-weight:bold}
+#chat{display:none}
+#messages{height:55vh;overflow:auto;padding:12px;background:#211e25;border-radius:12px}
+.msg{padding:11px 14px;margin:8px 0;border-radius:12px;max-width:85%;overflow-wrap:anywhere}
+.sent{background:#fff;color:#222;margin-right:auto}
+.received{background:#762b48;color:#fff;margin-left:auto}
+#status{text-align:center;color:#bbb;font-size:13px}
 </style>
 </head>
 <body>
-<div class="app">
-<header>
-<div class="avatar">د</div>
-<div><h2>مساحة الدردشة</h2><p>مكان هادئ للمحادثة</p></div>
-</header>
-<div class="messages" id="messages">
-<div class="welcome">أهلاً بك في مساحة الدردشة 🌹</div>
+<div class="container">
+<h2>مساحة الدردشة</h2>
+
+<div id="auth">
+<h3>تسجيل الدخول</h3>
+<input id="username" placeholder="اسم المستخدم" autocomplete="username">
+<input id="password" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+<button onclick="register()">إنشاء حساب</button>
+<button onclick="login()">تسجيل الدخول</button>
+<p id="status"></p>
 </div>
-<form id="chatForm">
-<input id="messageInput" placeholder="اكتب رسالتك..." autocomplete="off">
-<button type="submit">➤</button>
-</form>
+
+<div id="chat">
+<p id="welcome"></p>
+<div id="messages"></div>
+<input id="message" placeholder="اكتب رسالتك..." onkeydown="if(event.key==='Enter')sendMessage()">
+<button onclick="sendMessage()">إرسال</button>
+<button onclick="logout()">تسجيل الخروج</button>
 </div>
+</div>
+
 <script>
-const messages=document.getElementById('messages');
-const input=document.getElementById('messageInput');
-const KEY='burgundy-chat';
-let history=JSON.parse(localStorage.getItem(KEY)||'[]');
-function draw(m){
-const el=document.createElement('div');
-el.className='msg '+m.type;
-const text=document.createElement('div');
-text.textContent=m.text;
-const time=document.createElement('div');
-time.className='time';
-time.textContent=m.time;
-el.append(text,time);
-messages.appendChild(el);
+const SUPABASE_URL = "https://odxmodmmhoafvnocjvwq.supabase.co";
+const SUPABASE_KEY = "ضع_هنا_مفتاح_PUBLISHABLE";
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let channel = null;
+
+function emailFor(username){
+ return username.trim().toLowerCase()+"@chat.invalid";
 }
-history.forEach(draw);
-document.getElementById('chatForm').addEventListener('submit',e=>{
-e.preventDefault();
-const text=input.value.trim();
-if(!text)return;
-const m={text,type:'sent',time:new Date().toLocaleTimeString('ar-IQ',{hour:'2-digit',minute:'2-digit'})};
-history.push(m);
-localStorage.setItem(KEY,JSON.stringify(history));
-draw(m);
-messages.scrollTop=messages.scrollHeight;
-input.value='';
-});
+
+async function register(){
+ const username=document.getElementById("username").value.trim().toLowerCase();
+ const password=document.getElementById("password").value;
+ const status=document.getElementById("status");
+ if(!/^[a-z0-9_]{3,20}$/.test(username)){
+  status.textContent="اسم المستخدم من 3 إلى 20 حرفاً إنجليزياً أو رقماً أو _";
+  return;
+ }
+ if(password.length<8){
+  status.textContent="كلمة المرور يجب أن تكون 8 أحرف على الأقل";
+  return;
+ }
+ status.textContent="جارٍ إنشاء الحساب...";
+ try{
+  const response=await fetch(SUPABASE_URL+"/functions/v1/register-user",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({username,password})
+  });
+  const result=await response.json();
+  if(!response.ok) throw new Error(result.error||result.message||"تعذر إنشاء الحساب");
+  status.textContent="تم إنشاء الحساب. سجّل الدخول الآن.";
+ }catch(e){status.textContent=e.message;}
+}
+
+async function login(){
+ const username=document.getElementById("username").value.trim().toLowerCase();
+ const password=document.getElementById("password").value;
+ const status=document.getElementById("status");
+ status.textContent="جارٍ تسجيل الدخول...";
+ const {data,error}=await supabase.auth.signInWithPassword({
+  email:emailFor(username),password
+ });
+ if(error){status.textContent=error.message;return;}
+ currentUser=data.user;
+ await startChat(username);
+}
+
+async function startChat(username){
+ document.getElementById("auth").style.display="none";
+ document.getElementById("chat").style.display="block";
+ document.getElementById("welcome").textContent="مرحباً "+username;
+ await loadMessages();
+ subscribeMessages();
+}
+
+async function loadMessages(){
+ const {data,error}=await supabase.from("messages")
+  .select("*").order("created_at",{ascending:true});
+ if(error){alert(error.message);return;}
+ const box=document.getElementById("messages");
+ box.innerHTML="";
+ data.forEach(showMessage);
+ box.scrollTop=box.scrollHeight;
+}
+
+function showMessage(msg){
+ const box=document.getElementById("messages");
+ const div=document.createElement("div");
+ div.className="msg "+(msg.sender_id===currentUser.id?"sent":"received");
+ div.textContent=msg.content;
+ box.appendChild(div);
+ box.scrollTop=box.scrollHeight;
+}
+
+function subscribeMessages(){
+ channel=supabase.channel("chat-messages")
+ .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},
+ payload=>showMessage(payload.new))
+ .subscribe();
+}
+
+async function sendMessage(){
+ const input=document.getElementById("message");
+ const content=input.value.trim();
+ if(!content)return;
+ const {error}=await supabase.from("messages").insert({
+  sender_id:currentUser.id,
+  content:content,
+  conversation_id:"00000000-0000-0000-0000-000000000000"
+ });
+ if(error){alert(error.message);return;}
+ input.value="";
+}
+
+async function logout(){
+ if(channel)await supabase.removeChannel(channel);
+ await supabase.auth.signOut();
+ location.reload();
+}
 </script>
 </body>
 </html>
